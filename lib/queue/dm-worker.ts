@@ -162,6 +162,21 @@ function isTemplateRejection(error: unknown): boolean {
     !NON_TEMPLATE_REJECTIONS.some((pattern) => pattern.test(error.message));
 }
 
+/**
+ * Whether the follow gate runs for this campaign. Messenger has no follow
+ * status, so on a Facebook Page the gate would prompt everyone forever; the
+ * campaign sends the link straight away instead, as if the gate were off.
+ */
+function followGateApplies(automation: {
+  requireFollow: boolean;
+  instagramAccount?: { metaLogin?: string | null } | null;
+}): boolean {
+  return (
+    automation.requireFollow &&
+    automation.instagramAccount?.metaLogin !== "FACEBOOK_PAGE"
+  );
+}
+
 type WorkerTrackedLink = {
   slug: string;
   label: string | null;
@@ -715,7 +730,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
     // status at comment time: confirmed followers get the link now, everyone
     // else gets the "follow me first" prompt (re-verified on tap).
     let sendFollowPrompt = false;
-    if (automation.requireFollow && !useOpeningDm) {
+    if (followGateApplies(automation) && !useOpeningDm) {
       const alreadyFollows = await getUserFollowStatus({
         context: accessToken,
         recipientId: commenterId,
@@ -755,7 +770,7 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
           buttonTitle: automation.openingDmButtonLabel as string,
           // The ":open" marker tells a tap here apart from the follow prompt's
           // own "I'm following" button, which sends the same prefix.
-          payload: `${automation.requireFollow ? "followcheck" : "reveal"}:${automation.id}:open`,
+          payload: `${followGateApplies(automation) ? "followcheck" : "reveal"}:${automation.id}:open`,
           postId: mediaId,
         });
       } else if (sendFollowPrompt) {
@@ -1148,7 +1163,7 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
   // be bypassable by just reading the DM and waiting. On a tap, following or
   // unverifiable (null) falls through and delivers the link — fail-open so a
   // real follower is never trapped.
-  if ((isFollowCheck || fallback) && automation.requireFollow) {
+  if ((isFollowCheck || fallback) && followGateApplies(automation)) {
     const follows = await getUserFollowStatus({
       context: accessToken,
       recipientId: userId,
@@ -1582,7 +1597,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
     // the user has already claimed to follow; here it would hand the link to
     // anyone whose status the API happens not to resolve.
     let sendFollowPrompt = false;
-    if (automation.requireFollow) {
+    if (followGateApplies(automation)) {
       const follows = await getUserFollowStatus({
         context: accessToken,
         recipientId: senderId,

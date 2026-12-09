@@ -27,9 +27,11 @@ export default async function DashboardLayout({
     session.user.id,
     session.user.email
   );
+  // Instagram accounts first (enum order), so a Facebook Page connected later
+  // does not replace the handle shown in the top bar.
   const accounts = await prisma.instagramAccount.findMany({
     where: { workspaceId: workspace.id },
-    orderBy: { connectedAt: "desc" },
+    orderBy: [{ metaLogin: "asc" }, { connectedAt: "desc" }],
     select: { username: true },
   });
 

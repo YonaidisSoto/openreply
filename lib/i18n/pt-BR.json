@@ -1,4 +1,7 @@
 {
+  "Connect Facebook Page": "Conectar Página do Facebook",
+  "Connecting Facebook...": "Conectando Facebook...",
+  "Facebook Page connection failed: {error}": "Falha ao conectar a Página do Facebook: {error}",
   " (capped at {count})": " (máximo de {count})",
   "% CTR": "% CTR",
   "(no text)": "(sem texto)",

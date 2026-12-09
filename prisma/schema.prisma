@@ -424,9 +424,14 @@ enum InstagramProvider {
 }
 
 /// Instagram Login (Business Login for Instagram) or Meta's Unified login.
+/// FACEBOOK_PAGE is a Facebook Page connected with a business system user
+/// token (FACEBOOK_SYSTEM_USER_TOKEN). Its row stores the Page ID in
+/// instagramId and an encrypted Page access token; calls go to
+/// graph.facebook.com with the Page endpoints.
 enum MetaLogin {
   INSTAGRAM
   UNIFIED
+  FACEBOOK_PAGE
 }
 
 model ZernioConnection {

@@ -21,8 +21,14 @@ export async function GET() {
 
   const instagramAccounts = await prisma.instagramAccount.findMany({
     where: { workspaceId },
-    orderBy: { connectedAt: "desc" },
-    select: { id: true, username: true, instagramId: true, name: true },
+    orderBy: [{ metaLogin: "asc" }, { connectedAt: "desc" }],
+    select: {
+      id: true,
+      username: true,
+      instagramId: true,
+      name: true,
+      metaLogin: true,
+    },
   });
 
   return NextResponse.json({

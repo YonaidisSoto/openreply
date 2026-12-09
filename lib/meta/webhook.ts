@@ -59,7 +59,14 @@ interface WebhookEntry {
       from?: {
         id?: string;
         username?: string;
+        // Facebook Page feed events carry a name instead of a handle.
+        name?: string;
       };
+      // Facebook Page feed events (field "feed").
+      item?: string;
+      verb?: string;
+      post_id?: string;
+      message?: string;
       media?: {
         id?: string;
         // Present when media_product_type is "AD": the ad copy gets its own
@@ -112,8 +119,53 @@ interface WebhookPayload {
   entry: WebhookEntry[];
 }
 
+// Instagram accounts send object "instagram"; Facebook Pages send "page".
+// Messenger events on a Page have the same entry.messaging shape as Instagram
+// DMs, so the DM, postback and read parsers accept both.
+function isMetaObject(object: string): boolean {
+  return object === "instagram" || object === "page";
+}
+
+/**
+ * New comments on a Facebook Page's posts. They arrive on the "feed" field
+ * with item "comment" and verb "add"; edits, removals, likes and new posts on
+ * the same field are ignored. The post ID stands in for the media ID, which
+ * is what a Page campaign is bound to.
+ */
+function parsePageCommentEvents(payload: WebhookPayload): WebhookCommentEvent[] {
+  const events: WebhookCommentEvent[] = [];
+  for (const entry of payload.entry ?? []) {
+    for (const change of entry.changes ?? []) {
+      if (change.field !== "feed") continue;
+      const value = change.value;
+      if (value?.item !== "comment" || value.verb !== "add") continue;
+
+      const commentId = value.comment_id;
+      const postId = value.post_id;
+      const commenterId = value.from?.id;
+      if (!entry.id || !commentId || !postId || !commenterId) continue;
+      // The Page's own comments and replies, including our public replies.
+      if (commenterId === entry.id) continue;
+
+      events.push({
+        instagramAccountId: entry.id,
+        commentId,
+        commentText: value.message ?? "",
+        commenterId,
+        commenterName: value.from?.name,
+        mediaId: postId,
+      });
+    }
+  }
+  return events;
+}
+
 export function parseCommentEvents(payload: WebhookPayload): WebhookCommentEvent[] {
   const events: WebhookCommentEvent[] = [];
+
+  if (payload.object === "page") {
+    return parsePageCommentEvents(payload);
+  }
 
   if (payload.object !== "instagram") {
     return events;
@@ -170,7 +222,7 @@ export function parsePostbackEvents(
 ): WebhookPostbackEvent[] {
   const events: WebhookPostbackEvent[] = [];
 
-  if (payload.object !== "instagram") return events;
+  if (!isMetaObject(payload.object)) return events;
 
   for (const entry of payload.entry ?? []) {
     for (const messaging of entry.messaging ?? []) {
@@ -209,7 +261,7 @@ export function parseMessageEvents(
 ): WebhookMessageEvent[] {
   const events: WebhookMessageEvent[] = [];
 
-  if (payload.object !== "instagram") return events;
+  if (!isMetaObject(payload.object)) return events;
 
   for (const entry of payload.entry ?? []) {
     for (const messaging of entry.messaging ?? []) {
@@ -248,7 +300,7 @@ export function parseMessageEvents(
 export function parseReadEvents(payload: WebhookPayload): WebhookReadEvent[] {
   const events: WebhookReadEvent[] = [];
 
-  if (payload.object !== "instagram") return events;
+  if (!isMetaObject(payload.object)) return events;
 
   for (const entry of payload.entry ?? []) {
     for (const messaging of entry.messaging ?? []) {

@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import type { AccountOption } from "@/components/account-select";
 import { ZernioConnection } from "@/components/zernio-connection";
 import { InstagramConnectNotice } from "@/components/instagram-connect-notice";
+import { accountDisplayName } from "@/lib/account-label";
 
 interface SettingsData {
   workspace: {
@@ -60,6 +61,9 @@ export default function SettingsPage() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"ADMIN" | "MEMBER">("MEMBER");
   const [memberError, setMemberError] = useState<string | null>(null);
+  const [facebookResult, setFacebookResult] = useState<
+    { ok: boolean; text: string } | null
+  >(null);
 
   useEffect(() => {
     Promise.all([
@@ -91,6 +95,33 @@ export default function SettingsPage() {
       body: JSON.stringify({ instagramAccountId }),
     });
     window.location.reload();
+  }
+
+  // Facebook Pages connect with the server's system user token, so there is
+  // no login dialog: one request connects every Page the token can act for.
+  async function connectFacebookPage() {
+    setFacebookResult(null);
+    setBusy("facebook");
+    try {
+      const res = await fetch("/api/facebook/connect", { method: "POST" });
+      const payload = await res.json();
+      if (payload.success && payload.data.connected.length > 0) {
+        window.location.reload();
+        return;
+      }
+      setFacebookResult({
+        ok: false,
+        text: t("Facebook Page connection failed: {error}", {
+          error: payload.error ?? t("Account already connected"),
+        }),
+      });
+    } catch {
+      setFacebookResult({
+        ok: false,
+        text: t("Facebook Page connection failed: {error}", { error: "network" }),
+      });
+    }
+    setBusy(null);
   }
 
   async function inviteMember(event: React.FormEvent) {
@@ -196,7 +227,7 @@ export default function SettingsPage() {
               >
                 <div>
                   <p className="text-sm font-semibold text-foreground">
-                    @{account.username}
+                    {accountDisplayName(account)}
                   </p>
                   <p className="mt-1 text-xs text-muted">
                     {account.provider === "ZERNIO" ? t("Connected via Zernio") : <>{t("Token expires")}{" "}
@@ -227,7 +258,20 @@ export default function SettingsPage() {
           >
             {t("Connect using your own Meta app")}
           </a>
+          <button
+            type="button"
+            onClick={connectFacebookPage}
+            disabled={busy === "facebook"}
+            className="px-4 py-2 rounded text-sm font-medium transition-colors border border-border text-foreground hover:border-border-hover disabled:opacity-50"
+          >
+            {busy === "facebook" ? t("Connecting Facebook...") : t("Connect Facebook Page")}
+          </button>
         </div>
+        {facebookResult && (
+          <p className={`mt-3 text-sm ${facebookResult.ok ? "text-success" : "text-error"}`}>
+            {facebookResult.text}
+          </p>
+        )}
       </section>
 
       <section className="panel rounded p-4 sm:p-6">

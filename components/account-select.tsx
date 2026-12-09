@@ -1,6 +1,7 @@
 "use client";
 
 import { useI18n } from "@/lib/i18n/provider";
+import { accountDisplayName } from "@/lib/account-label";
 
 
 export interface AccountOption {
@@ -8,6 +9,8 @@ export interface AccountOption {
   username: string;
   instagramId: string;
   name?: string | null;
+  /** FACEBOOK_PAGE marks a Facebook Page; anything else is Instagram. */
+  metaLogin?: string | null;
 }
 
 interface AccountSelectProps {
@@ -39,7 +42,7 @@ export default function AccountSelect({
         {includeAll && <option value="all">{t("All accounts")}</option>}
         {accounts.map((account) => (
           <option key={account.id} value={account.id}>
-            @{account.username}
+            {accountDisplayName(account)}
           </option>
         ))}
       </select>

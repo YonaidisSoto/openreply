@@ -137,7 +137,7 @@ async function sweepCampaign({
       username: string;
       accessToken: string;
       provider: "META" | "ZERNIO";
-      metaLogin: "INSTAGRAM" | "UNIFIED";
+      metaLogin: "INSTAGRAM" | "UNIFIED" | "FACEBOOK_PAGE";
       workspaceId: string;
       zernioAccountId: string | null;
     };

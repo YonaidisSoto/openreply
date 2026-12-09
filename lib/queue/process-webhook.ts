@@ -9,7 +9,11 @@ type InstagramPayload = Parameters<typeof parseCommentEvents>[0];
 export async function processInstagramWebhook({ payload: incoming, provider, workspaceId }: {
   payload: InstagramPayload; provider: InstagramProvider; workspaceId?: string;
 }) {
-  if (incoming.object !== 'instagram' || !Array.isArray(incoming.entry)) return;
+  // "page" is a Facebook Page connected as a META account (metaLogin
+  // FACEBOOK_PAGE). Its entry.id is the Page ID, stored in instagramId, so the
+  // account lookup below works unchanged.
+  const pageEvents = incoming.object === 'page' && provider === 'META';
+  if ((incoming.object !== 'instagram' && !pageEvents) || !Array.isArray(incoming.entry)) return;
   const accounts = await prisma.instagramAccount.findMany({
     where: { instagramId: { in: incoming.entry.map(e => e.id) }, provider, ...(workspaceId ? { workspaceId } : {}) },
     select: { id: true, instagramId: true, workspaceId: true },

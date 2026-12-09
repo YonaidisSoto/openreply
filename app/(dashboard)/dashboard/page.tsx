@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
 import StatCard from "@/components/stat-card";
 import StatusBadge from "@/components/status-badge";
+import { accountDisplayName } from "@/lib/account-label";
 
 interface DashboardStats {
   userName: string | null;
@@ -37,7 +38,7 @@ interface DashboardStats {
     status: string;
     createdAt: string;
     automation: { name: string };
-    instagramAccount?: { username: string };
+    instagramAccount?: { username: string; metaLogin?: string | null };
   }>;
 }
 
@@ -189,7 +190,7 @@ export default function DashboardPage() {
                   </p>
                   <p className="text-xs text-muted truncate">
                     {log.instagramAccount
-                      ? `@${log.instagramAccount.username} · `
+                      ? `${accountDisplayName(log.instagramAccount)} · `
                       : ""}
                     {log.commentText}
                   </p>

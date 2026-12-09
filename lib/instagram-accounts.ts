@@ -35,9 +35,12 @@ export async function getWorkspaceInstagramAccount(
     });
   }
 
+  // The default is an Instagram account when there is one: the MetaLogin enum
+  // orders INSTAGRAM, UNIFIED, FACEBOOK_PAGE, so a Facebook Page connected
+  // later does not take over the overview.
   return prisma.instagramAccount.findFirst({
     where: { workspaceId },
-    orderBy: { connectedAt: "desc" },
+    orderBy: [{ metaLogin: "asc" }, { connectedAt: "desc" }],
   });
 }
 

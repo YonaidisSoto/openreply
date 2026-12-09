@@ -60,27 +60,31 @@ export async function GET(request: NextRequest) {
         dmsSentThisPeriod: true,
       },
     }),
+    // metaLogin first: the enum orders INSTAGRAM, UNIFIED, FACEBOOK_PAGE, so
+    // Instagram accounts stay the default and Facebook Pages come last.
     prisma.instagramAccount.findFirst({
       where: { workspaceId },
-      orderBy: { connectedAt: "desc" },
+      orderBy: [{ metaLogin: "asc" }, { connectedAt: "desc" }],
       select: {
         id: true,
         username: true,
         instagramId: true,
         provider: true,
+        metaLogin: true,
         tokenExpiresAt: true,
         webhookSubscribed: true,
       },
     }),
     prisma.instagramAccount.findMany({
       where: { workspaceId },
-      orderBy: { connectedAt: "desc" },
+      orderBy: [{ metaLogin: "asc" }, { connectedAt: "desc" }],
       select: {
         id: true,
         username: true,
         instagramId: true,
         name: true,
         provider: true,
+        metaLogin: true,
         tokenExpiresAt: true,
         webhookSubscribed: true,
       },
@@ -140,7 +144,7 @@ export async function GET(request: NextRequest) {
       take: 10,
       include: {
         automation: { select: { name: true } },
-        instagramAccount: { select: { username: true } },
+        instagramAccount: { select: { username: true, metaLogin: true } },
       },
     }),
     userId

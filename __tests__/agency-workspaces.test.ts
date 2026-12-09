@@ -77,9 +77,11 @@ describe("agency workspace helpers", () => {
     });
 
     await getWorkspaceInstagramAccount("workspace_123", "all");
+    // Instagram accounts before Facebook Pages (MetaLogin enum order), then
+    // the latest.
     expect(mockPrisma.instagramAccount.findFirst).toHaveBeenLastCalledWith({
       where: { workspaceId: "workspace_123" },
-      orderBy: { connectedAt: "desc" },
+      orderBy: [{ metaLogin: "asc" }, { connectedAt: "desc" }],
     });
   });
 

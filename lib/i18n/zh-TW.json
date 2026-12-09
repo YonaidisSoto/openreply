@@ -1,4 +1,7 @@
 {
+  "Connect Facebook Page": "連結 Facebook 粉絲專頁",
+  "Connecting Facebook...": "正在連結 Facebook...",
+  "Facebook Page connection failed: {error}": "無法連結 Facebook 粉絲專頁：{error}",
   " (capped at {count})": "（最多顯示 {count} 則）",
   "% CTR": "% 點擊率",
   "(no text)": "（無文字內容）",

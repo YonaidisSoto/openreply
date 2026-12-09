@@ -8,6 +8,9 @@ export type InstagramContext =
       instagramId: string;
       // The token came from Unified login, so calls go to graph.facebook.com.
       unifiedLogin: boolean;
+      // A Facebook Page (Page access token, Page ID in instagramId). Also on
+      // graph.facebook.com, but comments, posts and profile use Page endpoints.
+      facebookPage?: boolean;
     }
   | {
       provider: "ZERNIO";
@@ -19,7 +22,7 @@ export type InstagramContext =
 
 export type ProviderAccount = {
   provider: "META" | "ZERNIO";
-  metaLogin: "INSTAGRAM" | "UNIFIED";
+  metaLogin: "INSTAGRAM" | "UNIFIED" | "FACEBOOK_PAGE";
   workspaceId: string;
   zernioAccountId: string | null;
   instagramId: string;
@@ -43,7 +46,10 @@ export async function createInstagramContext(
       provider: "META",
       accessToken: decryptToken(account.accessToken),
       instagramId: account.instagramId,
-      unifiedLogin: account.metaLogin === "UNIFIED",
+      unifiedLogin:
+        account.metaLogin === "UNIFIED" ||
+        account.metaLogin === "FACEBOOK_PAGE",
+      ...(account.metaLogin === "FACEBOOK_PAGE" ? { facebookPage: true } : {}),
     };
   if (!account.zernioAccountId)
     throw new Error("Zernio account is not connected");

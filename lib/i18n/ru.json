@@ -1,4 +1,7 @@
 {
+  "Connect Facebook Page": "Подключить страницу Facebook",
+  "Connecting Facebook...": "Подключение Facebook...",
+  "Facebook Page connection failed: {error}": "Не удалось подключить страницу Facebook: {error}",
   " (capped at {count})": " (не больше {count})",
   "% CTR": "% CTR",
   "(no text)": "(без текста)",

@@ -7,14 +7,25 @@ import { getMetaGraphApiVersion, requireEnv } from "@/lib/env";
  */
 export type MetaAuth =
   | string
-  | { accessToken: string; unifiedLogin?: boolean };
+  | { accessToken: string; unifiedLogin?: boolean; facebookPage?: boolean };
 
 function tokenOf(auth: MetaAuth): string {
   return typeof auth === "string" ? auth : auth.accessToken;
 }
 
+// A Facebook Page token: graph.facebook.com, with the Page endpoints for
+// comments, posts and profile. Messaging (/{page-id}/messages, private replies
+// with recipient.comment_id, button templates) has the same shape as
+// Instagram's, so the send functions need no Page branch.
+function isFacebookPage(auth: MetaAuth): boolean {
+  return typeof auth !== "string" && Boolean(auth.facebookPage);
+}
+
 function isUnified(auth: MetaAuth): boolean {
-  return typeof auth !== "string" && Boolean(auth.unifiedLogin);
+  return (
+    typeof auth !== "string" &&
+    (Boolean(auth.unifiedLogin) || Boolean(auth.facebookPage))
+  );
 }
 
 // An Instagram Login token only works on graph.instagram.com; a Unified login
@@ -313,6 +324,9 @@ export async function getUserFollowStatus(
   auth: MetaAuth,
   recipientId: string
 ): Promise<boolean | null> {
+  // Messenger has no follow status. Callers skip the follow gate for Pages;
+  // answering null here keeps any other caller from asking Meta at all.
+  if (isFacebookPage(auth)) return null;
   const accessToken = tokenOf(auth);
   const url = new URL(`${instagramGraphBase(auth)}/${recipientId}`);
   url.searchParams.set("fields", "is_user_follow_business");
@@ -347,7 +361,9 @@ export async function getUserUsername(
 ): Promise<string | null> {
   const accessToken = tokenOf(auth);
   const url = new URL(`${instagramGraphBase(auth)}/${recipientId}`);
-  url.searchParams.set("fields", "username");
+  // A Messenger user (PSID) has a name, not a handle.
+  const field = isFacebookPage(auth) ? "first_name" : "username";
+  url.searchParams.set("fields", field);
 
   try {
     const response = await fetch(url.toString(), {
@@ -356,8 +372,8 @@ export async function getUserUsername(
     });
     if (!response.ok) return null;
     const data = await response.json();
-    return typeof data?.username === "string" && data.username
-      ? data.username
+    return typeof data?.[field] === "string" && data[field]
+      ? data[field]
       : null;
   } catch {
     return null;
@@ -493,8 +509,10 @@ export async function sendCommentReply(
   message: string
 ): Promise<{ id: string }> {
   const accessToken = tokenOf(auth);
+  // A reply to a Facebook comment is a comment on the comment.
+  const edge = isFacebookPage(auth) ? "comments" : "replies";
   const response = await fetch(
-    `${instagramGraphBase(auth)}/${commentId}/replies`,
+    `${instagramGraphBase(auth)}/${commentId}/${edge}`,
     {
       method: "POST",
       headers: {
@@ -508,16 +526,50 @@ export async function sendCommentReply(
   return handleResponse(response);
 }
 
+// A Facebook Page comment, as the Graph API returns it.
+interface PageComment {
+  id: string;
+  message?: string;
+  created_time?: string;
+  from?: { id: string; name?: string };
+  comments?: { data?: { id: string; from?: { id: string; name?: string } }[] };
+}
+
+// Facebook comments name the fields differently and carry a name, not a
+// handle. Mapping them onto InstagramComment lets the reconciler and the
+// worker treat both platforms alike.
+function fromPageComment(c: PageComment): InstagramComment {
+  return {
+    id: c.id,
+    text: c.message ?? "",
+    timestamp: c.created_time ?? "",
+    ...(c.from ? { from: { id: c.from.id, username: c.from.name } } : {}),
+    replies: {
+      data: (c.comments?.data ?? []).map((r) => ({
+        id: r.id,
+        ...(r.from ? { from: { id: r.from.id, username: r.from.name } } : {}),
+      })),
+    },
+  };
+}
+
 export async function getMediaComments(
   auth: MetaAuth,
   mediaId: string
 ): Promise<InstagramComment[]> {
   const accessToken = tokenOf(auth);
   const url = new URL(`${instagramGraphBase(auth)}/${mediaId}/comments`);
-  url.searchParams.set("fields", "id,text,from,timestamp");
+  url.searchParams.set(
+    "fields",
+    isFacebookPage(auth) ? "id,message,from,created_time" : "id,text,from,timestamp"
+  );
   url.searchParams.set("access_token", accessToken);
 
   const response = await fetch(url.toString());
+  if (isFacebookPage(auth)) {
+    const data = await handleResponse<{ data: PageComment[] }>(response);
+    return data.data.map(fromPageComment);
+  }
   const data = await handleResponse<{ data: InstagramComment[] }>(response);
   return data.data;
 }
@@ -542,9 +594,17 @@ export async function getRecentMediaComments(
   const accessToken = tokenOf(auth);
   const results: InstagramComment[] = [];
 
+  const facebookPage = isFacebookPage(auth);
   const first = new URL(`${instagramGraphBase(auth)}/${mediaId}/comments`);
-  first.searchParams.set("fields", "id,text,timestamp,from,replies{from}");
+  first.searchParams.set(
+    "fields",
+    facebookPage
+      ? "id,message,created_time,from,comments{from}"
+      : "id,text,timestamp,from,replies{from}"
+  );
   first.searchParams.set("order", "reverse_chronological");
+  // Facebook returns only top-level comments by default too; "stream" would
+  // flatten replies in, which the owner-reply check does not expect.
   first.searchParams.set("limit", "50");
   first.searchParams.set("access_token", accessToken);
 
@@ -552,10 +612,18 @@ export async function getRecentMediaComments(
 
   while (nextUrl !== null && results.length < max) {
     const response: Response = await fetch(nextUrl);
-    const page = await handleResponse<{
-      data: InstagramComment[];
-      paging?: { next?: string };
-    }>(response);
+    const page = facebookPage
+      ? await handleResponse<{
+          data: PageComment[];
+          paging?: { next?: string };
+        }>(response).then((p) => ({
+          data: (p.data ?? []).map(fromPageComment),
+          paging: p.paging,
+        }))
+      : await handleResponse<{
+          data: InstagramComment[];
+          paging?: { next?: string };
+        }>(response);
     const data = page.data ?? [];
     results.push(...data);
 
@@ -624,7 +692,10 @@ export async function getConversations(
     // Never follow Meta's next URL: rebuild on our trusted host and carry the
     // token separately. A messages.paging cursor must never advance this list.
     const url = new URL(`${instagramGraphBase(auth)}/${igUserId}/conversations`);
-    url.searchParams.set("platform", "instagram");
+    url.searchParams.set(
+      "platform",
+      isFacebookPage(auth) ? "messenger" : "instagram"
+    );
     url.searchParams.set("fields", requestedFields);
     url.searchParams.set("limit", String(limit));
     if (after) url.searchParams.set("after", after);
@@ -743,6 +814,7 @@ export async function getUserInfo(
   igUserId?: string
 ): Promise<InstagramUser> {
   const accessToken = tokenOf(auth);
+  if (isFacebookPage(auth)) return getPageInfo(accessToken, igUserId);
   const node = instagramNode(auth, igUserId);
   const url = new URL(`${instagramGraphBase(auth)}/${node}`);
   url.searchParams.set(
@@ -766,12 +838,114 @@ const MEDIA_FIELDS =
 // Instagram caps a single media page at 100 items.
 const MEDIA_PAGE_SIZE = 100;
 
+// --- Facebook Pages ------------------------------------------------------
+
+/** The Page itself, shaped like an Instagram profile. */
+async function getPageInfo(
+  accessToken: string,
+  pageId?: string
+): Promise<InstagramUser> {
+  if (!pageId) throw new Error("A Facebook Page call needs the Page ID");
+  const url = new URL(`${facebookGraphBase()}/${pageId}`);
+  url.searchParams.set("fields", "id,name,username,picture{url},followers_count");
+  url.searchParams.set("access_token", accessToken);
+  const page = await handleResponse<{
+    id: string;
+    name: string;
+    username?: string;
+    picture?: { data?: { url?: string } };
+    followers_count?: number;
+  }>(await fetch(url.toString()));
+  return {
+    id: page.id,
+    user_id: page.id,
+    username: page.username ?? page.name,
+    name: page.name,
+    profile_picture_url: page.picture?.data?.url,
+    ...(typeof page.followers_count === "number"
+      ? { followers_count: page.followers_count }
+      : {}),
+  };
+}
+
+const PAGE_POST_FIELDS =
+  "id,message,created_time,permalink_url,full_picture,status_type,comments.limit(0).summary(true),reactions.limit(0).summary(true)";
+
+interface PagePost {
+  id: string;
+  message?: string;
+  created_time: string;
+  permalink_url?: string;
+  full_picture?: string;
+  status_type?: string;
+  comments?: { summary?: { total_count?: number } };
+  reactions?: { summary?: { total_count?: number } };
+}
+
+// A Page post as an InstagramMedia, so the post picker, the "next post"
+// attach and the reconciler need no Page branch. Reactions stand in for likes.
+function fromPagePost(p: PagePost): InstagramMedia {
+  return {
+    id: p.id,
+    caption: p.message,
+    media_type: p.status_type === "added_video" ? "VIDEO" : "IMAGE",
+    thumbnail_url: p.full_picture,
+    timestamp: p.created_time,
+    permalink: p.permalink_url,
+    like_count: p.reactions?.summary?.total_count,
+    comments_count: p.comments?.summary?.total_count,
+  };
+}
+
+async function getPagePosts(
+  accessToken: string,
+  pageId: string | undefined,
+  max: number
+): Promise<InstagramMedia[]> {
+  if (!pageId) throw new Error("A Facebook Page call needs the Page ID");
+  const results: InstagramMedia[] = [];
+  const first = new URL(`${facebookGraphBase()}/${pageId}/posts`);
+  first.searchParams.set("fields", PAGE_POST_FIELDS);
+  first.searchParams.set("limit", String(Math.min(MEDIA_PAGE_SIZE, max)));
+  first.searchParams.set("access_token", accessToken);
+
+  let nextUrl: string | null = first.toString();
+  while (nextUrl !== null && results.length < max) {
+    const page: { data: PagePost[]; paging?: { next?: string } } =
+      await handleResponse(await fetch(nextUrl));
+    results.push(...(page.data ?? []).map(fromPagePost));
+    nextUrl = page.paging?.next ?? null;
+  }
+  return results.slice(0, max);
+}
+
+/**
+ * The Pages a business system user token can act for, each with its own Page
+ * access token. A Page token derived from a system user token that never
+ * expires does not expire either.
+ */
+export async function getSystemUserPages(
+  systemUserToken: string
+): Promise<{ id: string; name: string; accessToken: string }[]> {
+  const url = new URL(`${facebookGraphBase()}/me/accounts`);
+  url.searchParams.set("fields", "id,name,access_token");
+  url.searchParams.set("limit", "100");
+  url.searchParams.set("access_token", systemUserToken);
+  const data = await handleResponse<{
+    data?: { id: string; name: string; access_token?: string }[];
+  }>(await fetch(url.toString()));
+  return (data.data ?? [])
+    .filter((p) => Boolean(p.access_token))
+    .map((p) => ({ id: p.id, name: p.name, accessToken: p.access_token! }));
+}
+
 export async function getUserMedia(
   auth: MetaAuth,
   limit = 25,
   igUserId?: string
 ): Promise<InstagramMedia[]> {
   const accessToken = tokenOf(auth);
+  if (isFacebookPage(auth)) return getPagePosts(accessToken, igUserId, limit);
   const node = instagramNode(auth, igUserId);
   const url = new URL(`${instagramGraphBase(auth)}/${node}/media`);
   url.searchParams.set("fields", MEDIA_FIELDS);
@@ -795,6 +969,7 @@ export async function getAllUserMedia(
   igUserId?: string
 ): Promise<InstagramMedia[]> {
   const accessToken = tokenOf(auth);
+  if (isFacebookPage(auth)) return getPagePosts(accessToken, igUserId, max);
   const results: InstagramMedia[] = [];
 
   const node = instagramNode(auth, igUserId);
@@ -831,6 +1006,11 @@ export async function getMediaInsights(
   mediaId: string,
   metrics: string[]
 ): Promise<InstagramMediaInsights> {
+  // Page post insights use other metric names and need read_insights, which
+  // the Page token does not carry. The overview treats this as "no insights".
+  if (isFacebookPage(auth)) {
+    throw new PermissionError("Post insights are not available for Facebook Pages");
+  }
   const accessToken = tokenOf(auth);
   const url = new URL(`${instagramGraphBase(auth)}/${mediaId}/insights`);
   url.searchParams.set("metric", metrics.join(","));
@@ -878,6 +1058,8 @@ export async function getFollowerCountSeries(
   instagramAccountId: string,
   days: number = FOLLOWER_INSIGHT_MAX_DAYS
 ): Promise<FollowerCountPoint[] | null> {
+  // No follower_count series for Pages; history builds from daily snapshots.
+  if (isFacebookPage(auth)) return null;
   const accessToken = tokenOf(auth);
   const span = Math.min(Math.max(days, 1), FOLLOWER_INSIGHT_MAX_DAYS);
   const until = Math.floor(Date.now() / 1000);
@@ -961,6 +1143,21 @@ export async function subscribeInstagramAccountToWebhooks(
   auth: MetaAuth
 ): Promise<{ success: boolean }> {
   const accessToken = tokenOf(auth);
+  if (isFacebookPage(auth)) {
+    // Page comments arrive on the feed field; messages, button taps and read
+    // receipts on the Messenger fields.
+    const url = new URL(`${facebookGraphBase()}/${instagramAccountId}/subscribed_apps`);
+    url.searchParams.set(
+      "subscribed_fields",
+      "feed,messages,messaging_postbacks,message_reads"
+    );
+    return handleResponse(
+      await fetch(url.toString(), {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}` },
+      })
+    );
+  }
   const response = await fetch(
     `${instagramGraphBase(auth)}/${instagramAccountId}/subscribed_apps`,
     {

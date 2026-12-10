@@ -49,6 +49,9 @@ const LOOKBACK_HOURS = Number(process.env.COMMENT_POLL_LOOKBACK_HOURS ?? 72);
 const MAX_NEW_PER_SWEEP = Number(process.env.COMMENT_POLL_MAX_PER_SWEEP ?? 30);
 // For "any post" campaigns, how many recent posts to scan.
 const RECENT_MEDIA_LIMIT = 10;
+// YouTube is only ever polled (no webhooks) and its daily quota is shared with
+// the replies, so scan fewer recent videos.
+const YOUTUBE_RECENT_MEDIA_LIMIT = 5;
 
 interface SweepStat {
   campaign: string;
@@ -137,7 +140,7 @@ async function sweepCampaign({
       username: string;
       accessToken: string;
       provider: "META" | "ZERNIO";
-      metaLogin: "INSTAGRAM" | "UNIFIED" | "FACEBOOK_PAGE";
+      metaLogin: "INSTAGRAM" | "UNIFIED" | "FACEBOOK_PAGE" | "YOUTUBE";
       workspaceId: string;
       zernioAccountId: string | null;
     };
@@ -182,7 +185,11 @@ async function sweepCampaign({
     try {
       const media = await getUserMedia({
         context: accessToken,
-        limit: RECENT_MEDIA_LIMIT,
+        // Each YouTube video costs a quota unit per sweep, every five minutes.
+        limit:
+          account.metaLogin === "YOUTUBE"
+            ? YOUTUBE_RECENT_MEDIA_LIMIT
+            : RECENT_MEDIA_LIMIT,
       });
       mediaIds.push(...media.map((m) => m.id));
     } catch (error) {

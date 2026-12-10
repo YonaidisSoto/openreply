@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import type { AccountOption } from "@/components/account-select";
 import { ZernioConnection } from "@/components/zernio-connection";
 import { InstagramConnectNotice } from "@/components/instagram-connect-notice";
+import { YouTubeConnectNotice } from "@/components/youtube-connect-notice";
 import { accountDisplayName } from "@/lib/account-label";
 
 interface SettingsData {
@@ -170,6 +171,7 @@ export default function SettingsPage() {
           page fails the production build without one. */}
       <Suspense fallback={null}>
         <InstagramConnectNotice />
+        <YouTubeConnectNotice />
       </Suspense>
 
       <section className="panel rounded p-4 sm:p-6 space-y-3">
@@ -266,6 +268,12 @@ export default function SettingsPage() {
           >
             {busy === "facebook" ? t("Connecting Facebook...") : t("Connect Facebook Page")}
           </button>
+          <a
+            href="/api/youtube/connect"
+            className="px-4 py-2 rounded text-sm font-medium transition-colors border border-border text-foreground hover:border-border-hover"
+          >
+            {t("Connect YouTube channel")}
+          </a>
         </div>
         {facebookResult && (
           <p className={`mt-3 text-sm ${facebookResult.ok ? "text-success" : "text-error"}`}>

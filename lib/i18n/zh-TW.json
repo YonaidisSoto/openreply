@@ -1,4 +1,10 @@
 {
+  "Connect YouTube channel": "連結 YouTube 頻道",
+  "YouTube channel connected": "已連結 YouTube 頻道",
+  "YouTube connection failed": "無法連結 YouTube",
+  "YouTube connection cancelled": "已取消連結 YouTube",
+  "YouTube is not configured on the server: set YOUTUBE_CLIENT_ID and YOUTUBE_CLIENT_SECRET.": "伺服器尚未設定 YouTube：請設定 YOUTUBE_CLIENT_ID 與 YOUTUBE_CLIENT_SECRET。",
+  "That channel is connected to another workspace.": "該頻道已連結到另一個工作區。",
   "Connect Facebook Page": "連結 Facebook 粉絲專頁",
   "Connecting Facebook...": "正在連結 Facebook...",
   "Facebook Page connection failed: {error}": "無法連結 Facebook 粉絲專頁：{error}",

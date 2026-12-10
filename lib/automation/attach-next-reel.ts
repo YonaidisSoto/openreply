@@ -58,9 +58,10 @@ export async function attachPendingNextReels(): Promise<AttachNextReelResult> {
     try {
       const context = await createInstagramContext(account);
       const media = await getUserMedia({ context, limit: 25 });
-      // A Facebook Page has no reels in this sense: its next post of any kind
-      // is the one the campaign is waiting for.
-      const isPage = account.metaLogin === "FACEBOOK_PAGE";
+      // A Facebook Page or a YouTube channel has no reels in this sense: its
+      // next post or video of any kind is the one the campaign is waiting for.
+      const isPage =
+        account.metaLogin === "FACEBOOK_PAGE" || account.metaLogin === "YOUTUBE";
       reels = media
         .filter((m) => isPage || isReel(m))
         .sort(

@@ -173,8 +173,112 @@ function followGateApplies(automation: {
 }): boolean {
   return (
     automation.requireFollow &&
-    automation.instagramAccount?.metaLogin !== "FACEBOOK_PAGE"
+    automation.instagramAccount?.metaLogin !== "FACEBOOK_PAGE" &&
+    automation.instagramAccount?.metaLogin !== "YOUTUBE"
   );
+}
+
+/**
+ * YouTube has no private messages, so the comment reply is the whole
+ * delivery. Its text is the campaign's public reply when one is set, otherwise
+ * the DM message. A posted reply marks the log SENT (dmSentAt included, so the
+ * dashboard counts it) and publicReplySentAt, which is what the reconciler and
+ * the checks above read as "handled". A refused reply counts as an attempt; one
+ * whose outcome is unknown is not retried, so a comment is never answered twice.
+ */
+async function replyOnYouTube({
+  automation,
+  context,
+  commentId,
+  commenterName,
+  mediaId,
+}: {
+  automation: {
+    id: string;
+    dmMessage: string;
+    publicReplyEnabled: boolean;
+    publicReplyMessage: string | null;
+    publicReplyMessages: string[];
+    trackedLinks: WorkerTrackedLink[];
+  };
+  context: InstagramContext;
+  commentId: string;
+  commenterName?: string;
+  mediaId: string;
+}): Promise<void> {
+  const where = {
+    automationId_commentId: { automationId: automation.id, commentId },
+  };
+  const publicPool =
+    automation.publicReplyMessages.length > 0
+      ? automation.publicReplyMessages
+      : automation.publicReplyMessage
+        ? [automation.publicReplyMessage]
+        : [];
+  const pool =
+    automation.publicReplyEnabled && publicPool.length > 0
+      ? publicPool
+      : [automation.dmMessage].filter((text) => text.trim().length > 0);
+  if (pool.length === 0) {
+    await prisma.dmLog.update({
+      where,
+      data: {
+        status: "FAILED",
+        attempts: MAX_COMMENT_SEND_ATTEMPTS,
+        errorMessage: "The campaign has no reply text for YouTube",
+      },
+    });
+    return;
+  }
+
+  if (!(await claimCommentDelivery(automation.id, commentId, "public"))) return;
+
+  try {
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    await sendCommentReply({
+      context,
+      commentId,
+      message: renderMessageWithTracking({
+        message: chosen,
+        commenterName,
+        trackedLinks: automation.trackedLinks,
+      }),
+      postId: mediaId,
+    });
+    const now = new Date();
+    await prisma.dmLog.update({
+      where,
+      data: {
+        status: "SENT",
+        dmSentAt: now,
+        errorMessage: null,
+        publicReplySentAt: now,
+        publicReplyError: null,
+        publicReplyDeliveryUnconfirmed: false,
+      },
+    });
+  } catch (error) {
+    console.error("[DM Worker] YouTube reply failed:", formatError(error));
+    const confirmed = isConfirmedSendRejection(error);
+    await prisma.dmLog
+      .update({
+        where,
+        data: {
+          status: "FAILED",
+          // A quota stop is not the comment's fault: let a later sweep retry.
+          // An unknown outcome is final, so the sweep stops picking it up.
+          ...(!confirmed
+            ? { attempts: MAX_COMMENT_SEND_ATTEMPTS }
+            : error instanceof RateLimitError
+              ? {}
+              : { attempts: { increment: 1 } }),
+          errorMessage: formatError(error),
+          publicReplyError: formatError(classifySendError(error)),
+          publicReplyDeliveryUnconfirmed: !confirmed,
+        },
+      })
+      .catch(() => {});
+  }
 }
 
 type WorkerTrackedLink = {
@@ -571,6 +675,17 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
       },
       update: {},
     });
+
+    if (automation.instagramAccount.metaLogin === "YOUTUBE") {
+      await replyOnYouTube({
+        automation,
+        context: accessToken,
+        commentId,
+        commenterName,
+        mediaId,
+      });
+      continue;
+    }
 
     // Public reply leg — decoupled from the DM and posted first so a DM failure
     // (e.g. a non-follower whose messaging is restricted) never suppresses it.

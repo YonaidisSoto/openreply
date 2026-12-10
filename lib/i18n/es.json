@@ -1,4 +1,10 @@
 {
+  "Connect YouTube channel": "Conectar canal de YouTube",
+  "YouTube channel connected": "Canal de YouTube conectado",
+  "YouTube connection failed": "No se pudo conectar YouTube",
+  "YouTube connection cancelled": "Conexión con YouTube cancelada",
+  "YouTube is not configured on the server: set YOUTUBE_CLIENT_ID and YOUTUBE_CLIENT_SECRET.": "YouTube no está configurado en el servidor: faltan YOUTUBE_CLIENT_ID y YOUTUBE_CLIENT_SECRET.",
+  "That channel is connected to another workspace.": "Ese canal está conectado a otro espacio de trabajo.",
   "Connect Facebook Page": "Conectar Página de Facebook",
   "Connecting Facebook...": "Conectando Facebook...",
   "Facebook Page connection failed: {error}": "No se pudo conectar la Página de Facebook: {error}",

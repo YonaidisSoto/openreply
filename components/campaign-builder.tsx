@@ -19,7 +19,7 @@ import AccountSelect, { type AccountOption } from "@/components/account-select";
 import PostPicker from "@/components/post-picker";
 import CampaignPreview, { type PreviewTab } from "@/components/campaign-preview";
 import { readCache, writeCache } from "@/lib/client-cache";
-import { isFacebookPageAccount } from "@/lib/account-label";
+import { isFacebookPageAccount, isYouTubeAccount } from "@/lib/account-label";
 import {
   IMPORT_QUEUE_KEY,
   IMPORT_ACCOUNT_KEY,
@@ -373,7 +373,9 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   const selectedAccount = accounts.find((a) => a.id === selectedAccountId);
   const username = selectedAccount?.username ?? "yourbrand";
   // Messenger has no follow status, so a Page campaign has no follow gate.
-  const selectedIsFacebookPage = isFacebookPageAccount(selectedAccount);
+  // YouTube has no follow status either.
+  const selectedIsFacebookPage =
+    isFacebookPageAccount(selectedAccount) || isYouTubeAccount(selectedAccount);
 
   function handlePostSelect(
     id: string,

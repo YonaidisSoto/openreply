@@ -59,3 +59,49 @@ Una Página de Facebook se conecta como una cuenta META más, con `metaLogin = F
 **Limitaciones:** sin estadísticas de posts de Página en Overview (solo likes/reacciones y número de comentarios) y sin follow-gate.
 
 Verificado: `typecheck`, `lint` y `build` correctos; `npm test` con 429 pruebas superadas (13 nuevas).
+
+## 2026-12-10 · Canal de YouTube (respuesta en el comentario, sin DM)
+
+Un canal de YouTube se conecta como una cuenta META más, con `metaLogin = YOUTUBE`. El ID del canal (UC…) va en `instagramId` y el **refresh token de Google**, cifrado, en `accessToken`. Reutiliza las campañas, la cola, los logs y el reconciliador. YouTube no tiene webhooks ni mensajes privados: los comentarios se leen por polling (el reconciliador del worker, cada 5 min) y la única respuesta es pública, en el propio comentario.
+
+**Conexión.** Se usa un cliente OAuth Web de Google Cloud, con la pantalla de consentimiento en **producción**; en modo Testing el refresh token caducaría a los 7 días. Variables nuevas: `YOUTUBE_CLIENT_ID` y `YOUTUBE_CLIENT_SECRET`, en Vercel y en el worker. El botón *Connect YouTube channel* de Settings lleva a `GET /api/youtube/connect`, que redirige a Google con el scope `youtube.force-ssl`, `access_type=offline` y `prompt=consent`. `GET /api/youtube/callback` canjea el código, lee el canal (`channels.list mine=true`) y guarda la cuenta. El token de acceso (1 h) se pide con el refresh token y se guarda en memoria.
+
+**Respuesta.** La respuesta usa el texto de la *respuesta pública* de la campaña si está activada. Si no, usa el *mensaje del DM*. Si se publica, el log queda `SENT` con `dmSentAt` y `publicReplySentAt`. Si YouTube la rechaza, cuenta como intento (máximo 3); la cuota agotada no cuenta. Si el resultado es dudoso, no se reintenta, para no responder dos veces.
+
+**Cuota** (10.000 unidades/día):
+- Listar comentarios de un video cuesta 1 unidad, y la lista de videos, 2 (`playlistItems` del playlist UU… + `videos` para contadores; nunca `search.list`, que cuesta 100).
+- Cada respuesta cuesta 50.
+- Una campaña "cualquier video" revisa los 5 últimos videos (Instagram revisa 10): unas 2.000 unidades/día de lectura, que dejan sitio para unas 150 respuestas diarias.
+
+**Archivos:**
+- `prisma/schema.prisma` y la migración `20261210120000_youtube_channel_login`: valor `YOUTUBE` en el enum `MetaLogin`.
+- `lib/youtube/client.ts` (nuevo): OAuth (URL, canje del código, renovación del token con caché), canal, videos, comentarios y respuesta, convertidos a los tipos de Instagram. Los errores de Google se traducen a las clases de Meta: 401 → `TokenExpiredError`, cuota → `RateLimitError`, y 400/403/404 → `PermissionError`.
+- `lib/instagram/context.ts`: `youtube` en el contexto META.
+- `lib/meta/client.ts`: `isYouTube()`.
+  - Respuesta pública, comentarios, perfil y videos → `lib/youtube/client.ts`.
+  - Los envíos de DM lanzan `PermissionError`.
+  - Seguimiento → `null`; conversaciones → `[]`; webhooks → `{success:false}`; estadísticas → `PermissionError`. Nada de esto llama a ninguna API.
+- `lib/queue/dm-worker.ts`: `replyOnYouTube()`, llamado en `processComment` antes de la rama de Instagram. `followGateApplies()` excluye YouTube.
+- `lib/polling/comment-reconciler.ts`: tipo ampliado y `YOUTUBE_RECENT_MEDIA_LIMIT = 5`.
+- `lib/automation/attach-next-reel.ts`: en YouTube, "el próximo video" admite cualquier video.
+- `app/api/youtube/connect/route.ts` y `app/api/youtube/callback/route.ts` (nuevos).
+- Panel:
+  - `lib/account-label.ts` muestra "YouTube · nombre" e incluye `isYouTubeAccount()`.
+  - `campaign-builder` oculta el follow-gate.
+  - `components/youtube-connect-notice.tsx` (nuevo).
+  - Botón en Settings.
+  - 6 textos nuevos en los 4 catálogos.
+- Tests: `__tests__/youtube.test.ts` (nuevo).
+
+**Para activarlo:**
+1. Redesplegar en Vercel: la migración la aplica `vercel-build`.
+2. `YOUTUBE_CLIENT_ID` y `YOUTUBE_CLIENT_SECRET` en Vercel y en el worker.
+3. Settings → *Connect YouTube channel*, entrando con la cuenta del canal. Google avisa de "app no verificada": Configuración avanzada → Ir a la app.
+
+**Limitaciones:**
+- Sin DM.
+- Sin estadísticas por video en Overview (solo likes y número de comentarios).
+- La respuesta puede tardar hasta 5 minutos.
+- Las respuestas con enlaces pueden quedar retenidas como spam por YouTube, así que conviene remitir a la descripción o al comentario fijado.
+
+Verificado: `typecheck`, `lint` y `build` correctos; `npm test` con 438 pruebas superadas (9 nuevas).

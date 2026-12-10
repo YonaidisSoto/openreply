@@ -11,6 +11,9 @@ export type InstagramContext =
       // A Facebook Page (Page access token, Page ID in instagramId). Also on
       // graph.facebook.com, but comments, posts and profile use Page endpoints.
       facebookPage?: boolean;
+      // A YouTube channel: accessToken is the Google refresh token, calls go
+      // through lib/youtube/client.ts.
+      youtube?: boolean;
     }
   | {
       provider: "ZERNIO";
@@ -22,7 +25,7 @@ export type InstagramContext =
 
 export type ProviderAccount = {
   provider: "META" | "ZERNIO";
-  metaLogin: "INSTAGRAM" | "UNIFIED" | "FACEBOOK_PAGE";
+  metaLogin: "INSTAGRAM" | "UNIFIED" | "FACEBOOK_PAGE" | "YOUTUBE";
   workspaceId: string;
   zernioAccountId: string | null;
   instagramId: string;
@@ -50,6 +53,7 @@ export async function createInstagramContext(
         account.metaLogin === "UNIFIED" ||
         account.metaLogin === "FACEBOOK_PAGE",
       ...(account.metaLogin === "FACEBOOK_PAGE" ? { facebookPage: true } : {}),
+      ...(account.metaLogin === "YOUTUBE" ? { youtube: true } : {}),
     };
   if (!account.zernioAccountId)
     throw new Error("Zernio account is not connected");

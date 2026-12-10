@@ -428,10 +428,14 @@ enum InstagramProvider {
 /// token (FACEBOOK_SYSTEM_USER_TOKEN). Its row stores the Page ID in
 /// instagramId and an encrypted Page access token; calls go to
 /// graph.facebook.com with the Page endpoints.
+/// YOUTUBE is a YouTube channel connected with Google OAuth: channel ID in
+/// instagramId, encrypted Google refresh token in accessToken, calls through
+/// lib/youtube/client.ts. No webhooks (polled) and no private messages.
 enum MetaLogin {
   INSTAGRAM
   UNIFIED
   FACEBOOK_PAGE
+  YOUTUBE
 }
 
 model ZernioConnection {

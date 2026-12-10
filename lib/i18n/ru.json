@@ -1,4 +1,10 @@
 {
+  "Connect YouTube channel": "Подключить канал YouTube",
+  "YouTube channel connected": "Канал YouTube подключён",
+  "YouTube connection failed": "Не удалось подключить YouTube",
+  "YouTube connection cancelled": "Подключение YouTube отменено",
+  "YouTube is not configured on the server: set YOUTUBE_CLIENT_ID and YOUTUBE_CLIENT_SECRET.": "YouTube не настроен на сервере: задайте YOUTUBE_CLIENT_ID и YOUTUBE_CLIENT_SECRET.",
+  "That channel is connected to another workspace.": "Этот канал подключён к другому рабочему пространству.",
   "Connect Facebook Page": "Подключить страницу Facebook",
   "Connecting Facebook...": "Подключение Facebook...",
   "Facebook Page connection failed: {error}": "Не удалось подключить страницу Facebook: {error}",

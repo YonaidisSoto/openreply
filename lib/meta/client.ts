@@ -1,4 +1,5 @@
 import { getMetaGraphApiVersion, requireEnv } from "@/lib/env";
+import * as youtube from "@/lib/youtube/client";
 
 /**
  * A Meta access token and the setup that issued it. A bare string is an
@@ -7,10 +8,26 @@ import { getMetaGraphApiVersion, requireEnv } from "@/lib/env";
  */
 export type MetaAuth =
   | string
-  | { accessToken: string; unifiedLogin?: boolean; facebookPage?: boolean };
+  | {
+      accessToken: string;
+      unifiedLogin?: boolean;
+      facebookPage?: boolean;
+      youtube?: boolean;
+    };
 
 function tokenOf(auth: MetaAuth): string {
   return typeof auth === "string" ? auth : auth.accessToken;
+}
+
+// A YouTube channel: accessToken is the Google refresh token and every call
+// goes to lib/youtube/client.ts. YouTube has no private messages, no follow
+// status and no webhooks.
+function isYouTube(auth: MetaAuth): boolean {
+  return typeof auth !== "string" && Boolean(auth.youtube);
+}
+
+function noYouTubeMessages(): never {
+  throw new PermissionError("YouTube has no private messages");
 }
 
 // A Facebook Page token: graph.facebook.com, with the Page endpoints for
@@ -206,6 +223,7 @@ export async function sendPrivateReply(
   commentId: string,
   message: string
 ): Promise<{ recipient_id: string; message_id: string }> {
+  if (isYouTube(auth)) noYouTubeMessages();
   const accessToken = tokenOf(auth);
   const response = await fetch(
     `${instagramGraphBase(auth)}/${instagramAccountId}/messages`,
@@ -239,6 +257,7 @@ export async function sendPrivateReplyWithButton(
   buttonTitle: string,
   payload: string
 ): Promise<{ recipient_id: string; message_id: string }> {
+  if (isYouTube(auth)) noYouTubeMessages();
   const accessToken = tokenOf(auth);
   const response = await fetch(
     `${instagramGraphBase(auth)}/${instagramAccountId}/messages`,
@@ -283,6 +302,7 @@ export async function sendDirectMessageWithButton(
   buttonTitle: string,
   payload: string
 ): Promise<{ recipient_id: string; message_id: string }> {
+  if (isYouTube(auth)) noYouTubeMessages();
   const accessToken = tokenOf(auth);
   const response = await fetch(
     `${instagramGraphBase(auth)}/${instagramAccountId}/messages`,
@@ -326,7 +346,7 @@ export async function getUserFollowStatus(
 ): Promise<boolean | null> {
   // Messenger has no follow status. Callers skip the follow gate for Pages;
   // answering null here keeps any other caller from asking Meta at all.
-  if (isFacebookPage(auth)) return null;
+  if (isFacebookPage(auth) || isYouTube(auth)) return null;
   const accessToken = tokenOf(auth);
   const url = new URL(`${instagramGraphBase(auth)}/${recipientId}`);
   url.searchParams.set("fields", "is_user_follow_business");
@@ -359,6 +379,7 @@ export async function getUserUsername(
   auth: MetaAuth,
   recipientId: string
 ): Promise<string | null> {
+  if (isYouTube(auth)) return null;
   const accessToken = tokenOf(auth);
   const url = new URL(`${instagramGraphBase(auth)}/${recipientId}`);
   // A Messenger user (PSID) has a name, not a handle.
@@ -407,6 +428,7 @@ export async function sendPrivateReplyWithLinkButton(
   text: string,
   buttons: LinkButton[]
 ): Promise<{ recipient_id: string; message_id: string }> {
+  if (isYouTube(auth)) noYouTubeMessages();
   const accessToken = tokenOf(auth);
   const response = await fetch(
     `${instagramGraphBase(auth)}/${instagramAccountId}/messages`,
@@ -445,6 +467,7 @@ export async function sendDirectMessage(
   userId: string,
   message: string
 ): Promise<{ recipient_id: string; message_id: string }> {
+  if (isYouTube(auth)) noYouTubeMessages();
   const accessToken = tokenOf(auth);
   const response = await fetch(
     `${instagramGraphBase(auth)}/${instagramAccountId}/messages`,
@@ -475,6 +498,7 @@ export async function sendDirectMessageWithLinkButton(
   text: string,
   buttons: LinkButton[]
 ): Promise<{ recipient_id: string; message_id: string }> {
+  if (isYouTube(auth)) noYouTubeMessages();
   const accessToken = tokenOf(auth);
   const response = await fetch(
     `${instagramGraphBase(auth)}/${instagramAccountId}/messages`,
@@ -508,6 +532,8 @@ export async function sendCommentReply(
   commentId: string,
   message: string
 ): Promise<{ id: string }> {
+  if (isYouTube(auth))
+    return youtube.replyToComment(tokenOf(auth), commentId, message);
   const accessToken = tokenOf(auth);
   // A reply to a Facebook comment is a comment on the comment.
   const edge = isFacebookPage(auth) ? "comments" : "replies";
@@ -557,6 +583,8 @@ export async function getMediaComments(
   auth: MetaAuth,
   mediaId: string
 ): Promise<InstagramComment[]> {
+  if (isYouTube(auth))
+    return youtube.getRecentVideoComments(tokenOf(auth), mediaId, 0, 100);
   const accessToken = tokenOf(auth);
   const url = new URL(`${instagramGraphBase(auth)}/${mediaId}/comments`);
   url.searchParams.set(
@@ -591,6 +619,8 @@ export async function getRecentMediaComments(
   sinceMs: number,
   max = 800
 ): Promise<InstagramComment[]> {
+  if (isYouTube(auth))
+    return youtube.getRecentVideoComments(tokenOf(auth), mediaId, sinceMs, max);
   const accessToken = tokenOf(auth);
   const results: InstagramComment[] = [];
 
@@ -675,6 +705,8 @@ export async function getConversations(
   auth: MetaAuth,
   igUserId: string
 ): Promise<InstagramConversation[]> {
+  // No inbox on YouTube: the Inbox page shows it empty.
+  if (isYouTube(auth)) return [];
   const accessToken = tokenOf(auth);
   const fields =
     "participants,updated_time,messages.limit(1){message,from,created_time}";
@@ -764,6 +796,7 @@ export async function getConversationMessages(
   auth: MetaAuth,
   conversationId: string
 ): Promise<InstagramMessage[]> {
+  if (isYouTube(auth)) return [];
   const accessToken = tokenOf(auth);
   const url = new URL(`${instagramGraphBase(auth)}/${conversationId}`);
   url.searchParams.set("fields", "messages{id,created_time,from,to,message}");
@@ -814,6 +847,7 @@ export async function getUserInfo(
   igUserId?: string
 ): Promise<InstagramUser> {
   const accessToken = tokenOf(auth);
+  if (isYouTube(auth)) return youtube.getChannelInfo(accessToken, igUserId);
   if (isFacebookPage(auth)) return getPageInfo(accessToken, igUserId);
   const node = instagramNode(auth, igUserId);
   const url = new URL(`${instagramGraphBase(auth)}/${node}`);
@@ -945,6 +979,7 @@ export async function getUserMedia(
   igUserId?: string
 ): Promise<InstagramMedia[]> {
   const accessToken = tokenOf(auth);
+  if (isYouTube(auth)) return youtube.getChannelVideos(accessToken, igUserId, limit);
   if (isFacebookPage(auth)) return getPagePosts(accessToken, igUserId, limit);
   const node = instagramNode(auth, igUserId);
   const url = new URL(`${instagramGraphBase(auth)}/${node}/media`);
@@ -969,6 +1004,7 @@ export async function getAllUserMedia(
   igUserId?: string
 ): Promise<InstagramMedia[]> {
   const accessToken = tokenOf(auth);
+  if (isYouTube(auth)) return youtube.getChannelVideos(accessToken, igUserId, max);
   if (isFacebookPage(auth)) return getPagePosts(accessToken, igUserId, max);
   const results: InstagramMedia[] = [];
 
@@ -1010,6 +1046,9 @@ export async function getMediaInsights(
   // the Page token does not carry. The overview treats this as "no insights".
   if (isFacebookPage(auth)) {
     throw new PermissionError("Post insights are not available for Facebook Pages");
+  }
+  if (isYouTube(auth)) {
+    throw new PermissionError("Video insights are not available for YouTube");
   }
   const accessToken = tokenOf(auth);
   const url = new URL(`${instagramGraphBase(auth)}/${mediaId}/insights`);
@@ -1059,7 +1098,7 @@ export async function getFollowerCountSeries(
   days: number = FOLLOWER_INSIGHT_MAX_DAYS
 ): Promise<FollowerCountPoint[] | null> {
   // No follower_count series for Pages; history builds from daily snapshots.
-  if (isFacebookPage(auth)) return null;
+  if (isFacebookPage(auth) || isYouTube(auth)) return null;
   const accessToken = tokenOf(auth);
   const span = Math.min(Math.max(days, 1), FOLLOWER_INSIGHT_MAX_DAYS);
   const until = Math.floor(Date.now() / 1000);
@@ -1142,6 +1181,8 @@ export async function subscribeInstagramAccountToWebhooks(
   instagramAccountId: string,
   auth: MetaAuth
 ): Promise<{ success: boolean }> {
+  // YouTube has no webhooks; the reconciler polls instead.
+  if (isYouTube(auth)) return { success: false };
   const accessToken = tokenOf(auth);
   if (isFacebookPage(auth)) {
     // Page comments arrive on the feed field; messages, button taps and read

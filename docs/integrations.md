@@ -41,6 +41,18 @@ Tools (all read-only; scope `campaigns:read`):
   Missing links are `[]` / `null`. Link order matches the existing DM worker.
 - `get_campaign_stats` with `{ "id": "..." }`: aggregate send outcomes and raw
   link requests. These are **not** unique recipients or CRM conversions.
+- `get_post_metrics` with optional `{ "limit": 1-100 }` (default 50): the
+  Overview metrics of the most recent posts of each Instagram account and of
+  each connected Facebook Page. Each post has `id`, `permalink`, `timestamp`,
+  `caption`, `type` (`reel`, `photo`, `carousel`, `video`), `views`, `reach`,
+  `likes`, `comments`, `saved`, `shares`, `avgWatchSeconds` and
+  `skipRatePercent`. The last two are reported for reels only, and only for the
+  50 most recent posts. `null` means the platform does not report the metric
+  for that post (Facebook Pages have no post insights). An account that fails
+  carries an `error` and does not hide the others.
+- `get_followers`: each connected account's current follower total (YouTube:
+  subscribers) and its stored daily `history` (last 90 days). Reading does not
+  record a snapshot; the daily cron and the Overview page fill the history.
 
 Example safe verification: ask your client to list campaigns, then read one
 campaign's destination URLs without changing anything. There are no mutation,
@@ -54,6 +66,8 @@ Use the same Bearer header:
 GET /api/v1/campaigns
 GET /api/v1/campaigns?id=<campaign-id>
 GET /api/v1/campaigns?id=<campaign-id>&stats=1
+GET /api/v1/metrics            (same as get_post_metrics; optional ?limit=1-100)
+GET /api/v1/followers          (same as get_followers)
 ```
 
 Responses use `{ "data": ... }`. Lists are capped at 100; pagination is not yet

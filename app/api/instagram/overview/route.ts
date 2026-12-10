@@ -2,12 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentWorkspaceId } from "@/lib/auth";
 import { prisma } from "@/lib/db/client";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
-import {
-  getAllUserMedia,
-  getMediaInsights,
-  PermissionError,
-  type InstagramMedia,
-} from "@/lib/instagram/provider";
+import { getAllUserMedia } from "@/lib/instagram/provider";
+import { collectPostMetrics } from "@/lib/reports/post-metrics";
 import { createInstagramContext } from "@/lib/instagram/provider";
 import {
   ensureFollowerHistory,
@@ -21,37 +17,6 @@ export const maxDuration = 60;
 // Safety ceiling for "all time": bounds pagination and the number of
 // per-media insight requests so we can't hammer the API or time out.
 const MAX_POSTS = 500;
-
-// How many insight requests to run at once.
-const INSIGHTS_CONCURRENCY = 8;
-
-// The extra metrics (watch time, skip rate, follows) cost a second request per
-// post, so only the most recent posts get them: enough to compare recent
-// content without doubling the calls (and the time) for "all time".
-const EXTRA_INSIGHTS_LIMIT = 50;
-
-/** Map over items with a bounded number of in-flight async operations. */
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  fn: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-
-  async function worker() {
-    while (cursor < items.length) {
-      const index = cursor++;
-      results[index] = await fn(items[index], index);
-    }
-  }
-
-  const workers = Array.from({ length: Math.min(limit, items.length) }, () =>
-    worker()
-  );
-  await Promise.all(workers);
-  return results;
-}
 
 export interface OverviewPost {
   id: string;
@@ -107,10 +72,6 @@ export interface OverviewResponse {
   limitations?: string[];
 }
 
-function isVideoLike(media: InstagramMedia): boolean {
-  return media.media_product_type === "REELS" || media.media_type === "VIDEO";
-}
-
 export async function GET(request: NextRequest) {
   const workspaceId = await getCurrentWorkspaceId();
   if (!workspaceId) {
@@ -158,97 +119,28 @@ export async function GET(request: NextRequest) {
       media.length >= MAX_POSTS ||
       (account.provider === "ZERNIO" && media.length >= 25);
 
-    // Likes and comments come free with basic media fields. Views / reach /
-    // saved / shares require the insights permission, so fetch them per media
-    // (bounded concurrency) and degrade gracefully if the token was granted
-    // before that scope.
-    let insightsAvailable = false;
-    let permissionDenied = false;
-
-    const insights = await mapWithConcurrency(
-      media,
-      INSIGHTS_CONCURRENCY,
-      async (m) => {
-        const metrics = isVideoLike(m)
-          ? ["views", "reach", "saved", "shares", "total_interactions"]
-          : ["reach", "saved", "shares", "total_interactions"];
-        try {
-          const data = await getMediaInsights({
-            context: accessToken,
-            mediaId: m.id,
-            metrics: metrics,
-          });
-          insightsAvailable = true;
-          return data;
-        } catch (err) {
-          if (err instanceof PermissionError) permissionDenied = true;
-          return null;
-        }
-      }
-    );
-
-    // Second, separate request for the extra metrics, so a metric Instagram
-    // refuses never takes the core numbers above down with it. Each metric
-    // exists only for one product type: watch time and skip rate for REELS,
-    // follows for FEED posts (photos and carousels). Only Instagram accounts
-    // (META, not a Facebook Page or YouTube channel) have them.
-    const extrasSupported =
-      account.provider === "META" && account.metaLogin !== "FACEBOOK_PAGE" &&
-      account.metaLogin !== "YOUTUBE" && insightsAvailable && !permissionDenied;
-    const extras = await mapWithConcurrency(
-      media,
-      INSIGHTS_CONCURRENCY,
-      async (m, index) => {
-        if (!extrasSupported || index >= EXTRA_INSIGHTS_LIMIT) return null;
-        const metrics =
-          m.media_product_type === "REELS"
-            ? ["ig_reels_avg_watch_time", "reels_skip_rate"]
-            : m.media_product_type === "FEED"
-              ? ["follows"]
-              : null;
-        if (!metrics) return null;
-        try {
-          return await getMediaInsights({ context: accessToken, mediaId: m.id, metrics });
-        } catch {
-          // Try each metric alone, so one refused metric keeps the other.
-          if (metrics.length === 1) return null;
-          const parts = await Promise.all(
-            metrics.map((metric) =>
-              getMediaInsights({ context: accessToken, mediaId: m.id, metrics: [metric] })
-                .catch(() => null)
-            )
-          );
-          return Object.assign({}, ...parts.filter(Boolean));
-        }
-      }
-    );
-
-    const posts: OverviewPost[] = media.map((m, i) => {
-      const ins = insights[i];
-      const extra = extras[i];
-      const watchMs = extra?.ig_reels_avg_watch_time;
-      const likes = m.like_count ?? 0;
-      const comments = m.comments_count ?? 0;
-      return {
-        id: m.id,
-        caption: m.caption?.trim().slice(0, 120) ?? null,
-        permalink: m.permalink ?? null,
-        thumbnailUrl: m.thumbnail_url ?? m.media_url ?? null,
-        mediaType: m.media_product_type ?? m.media_type,
-        timestamp: m.timestamp,
-        views: ins?.views ?? null,
-        reach: ins?.reach ?? null,
-        likes,
-        comments,
-        saved: ins?.saved ?? null,
-        shares: ins?.shares ?? null,
-        avgWatchSeconds:
-          typeof watchMs === "number" ? Math.round(watchMs / 100) / 10 : null,
-        skipRate:
-          typeof extra?.reels_skip_rate === "number" ? extra.reels_skip_rate : null,
-        follows: typeof extra?.follows === "number" ? extra.follows : null,
-      };
-    });
+    // Likes and comments come with the media; the insights, including the
+    // extras (watch time, skip rate, follows), come from collectPostMetrics,
+    // which the read-only API shares.
+    const collected = await collectPostMetrics({ account, context: accessToken, media });
+    const insightsAvailable = collected.insightsAvailable;
+    const posts: OverviewPost[] = collected.posts.map((p) => ({
+      id: p.id,
+      caption: p.caption?.slice(0, 120) ?? null,
+      permalink: p.permalink,
+      thumbnailUrl: p.thumbnailUrl,
+      mediaType: p.mediaType,
+      timestamp: p.timestamp,
+      views: p.views,
+      reach: p.reach,
+      likes: p.likes,
+      comments: p.comments,
+      saved: p.saved,
+      shares: p.shares,
+      avgWatchSeconds: p.avgWatchSeconds,
+      skipRate: p.skipRate,
+      follows: p.follows,
+    }));
 
     const watched = posts
       .map((p) => p.avgWatchSeconds)
@@ -322,7 +214,7 @@ export async function GET(request: NextRequest) {
             ]
           : [],
       truncated,
-      insightsAvailable: insightsAvailable && !permissionDenied,
+      insightsAvailable,
       followers,
       followerHistory,
       totals,

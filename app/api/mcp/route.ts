@@ -3,7 +3,10 @@ import { authenticateService } from "@/lib/integrations/auth";
 import { apiError, ApiError, checkOrigin, readJson } from "@/lib/integrations/http";
 import { callTool, listTools } from "@/lib/integrations/mcp";
 
-const versions = ["2025-03-26", "2025-06-18", "2025-11-25"];
+// get_post_metrics reads paginated media plus insights per post.
+export const maxDuration = 60;
+
+const versions =["2025-03-26", "2025-06-18", "2025-11-25"];
 const rpcSchema = z.object({ jsonrpc: z.literal("2.0"), id: z.union([z.string(), z.number()]).optional(), method: z.string(), params: z.unknown().optional() });
 export async function GET(request: Request) {
   try { checkOrigin(request); await authenticateService(request); return new Response(null, { status: 405, headers: { Allow: "POST" } }); }

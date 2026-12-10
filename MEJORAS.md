@@ -122,3 +122,21 @@ Overview pide una **segunda petición de insights**, aparte, para las 50 publica
 Verificado: `typecheck`, `lint` y `build` correctos; `npm test` con 438 pruebas superadas.
 
 **Nota (10 de diciembre de 2026):** Meta bloqueó la app ("API access blocked", subcode 5258005) hasta que **todos** los administradores de la app y del portafolio confirmaron su cuenta del portal para desarrolladores, incluido el perfil secundario. Si vuelve a pasar, empieza por ahí.
+
+## 2026-12-10 · Métricas de Overview en la API y el MCP (solo lectura)
+
+Con las mismas claves de servicio (`Authorization: Bearer orp_…`, scope `campaigns:read`) y el mismo límite de 120 peticiones/min:
+- `GET /api/v1/metrics?limit=1-100` (50 por defecto) y la herramienta MCP `get_post_metrics` `{ limit? }`. Devuelven las publicaciones más recientes de cada cuenta de Instagram y de cada Página de Facebook conectada (YouTube no se incluye), cada una con: `id`, `permalink`, `timestamp`, `caption`, `type` (reel/photo/carousel/video), `views`, `reach`, `likes`, `comments`, `saved`, `shares`, `avgWatchSeconds` y `skipRatePercent`. `null` significa que la plataforma no da esa métrica (watch time y skip rate solo existen en reels y solo para los 50 más recientes; las Páginas no tienen insights). Si una cuenta falla, lleva `error` y no oculta las demás.
+- `GET /api/v1/followers` y la herramienta MCP `get_followers`: seguidores actuales de cada cuenta (suscriptores en YouTube) y la serie diaria guardada (90 días). **No escribe**: a diferencia de Overview, no guarda instantánea; la serie la rellenan el cron diario y Overview. Si la plataforma falla, devuelve el último total guardado y un `error`.
+- Las tres herramientas de antes (`list_campaigns`, `get_campaign`, `get_campaign_stats`) y `/api/v1/campaigns` no cambian.
+
+**Archivos:**
+- `lib/reports/post-metrics.ts` (nuevo): `collectPostMetrics()`, el cálculo por publicación que antes estaba dentro de la ruta de Overview. Lo usan Overview y la API, así que dan las mismas cifras.
+- `app/api/instagram/overview/route.ts`: usa `collectPostMetrics` y su respuesta no cambia (caption recortado a 120 caracteres).
+- `lib/integrations/metrics.ts` (nuevo): `getPostMetrics()`, `getFollowers()` y `parseMetricsLimit()`.
+- `app/api/v1/metrics/route.ts` y `app/api/v1/followers/route.ts` (nuevos).
+- `lib/integrations/mcp.ts`: 2 herramientas nuevas. `app/api/mcp/route.ts`: `maxDuration = 60`.
+- `app/(dashboard)/integrations/page.tsx` y `docs/integrations.md`: rutas nuevas documentadas.
+- Tests: `__tests__/integrations-metrics.test.ts` (nuevo). En `integrations.test.ts`, la lista esperada de herramientas incluye las 2 nuevas.
+
+Verificado: `typecheck`, `lint` y `build` correctos; `npm test` con 445 pruebas superadas (7 nuevas).

@@ -76,7 +76,7 @@ export default function IntegrationsPage() {
     </div>)}</section>
     <section className="space-y-2 text-sm">
       <h2 className="font-semibold">{t("Connection")}</h2>
-      <p>MCP: <code>/api/mcp</code> · REST: <code>/api/v1/campaigns</code></p>
+      <p>MCP: <code>/api/mcp</code> · REST: <code>/api/v1/campaigns</code> · <code>/api/v1/metrics</code> · <code>/api/v1/followers</code></p>
       <p>{t("Streamable HTTP with an Authorization: Bearer header. This server does not provide OAuth; use a client that supports custom headers.")}</p>
       <p>{t("Campaign lists are limited to 100. Use get_campaign for complete settings and destination links; clicks are raw requests, not unique recipients.")}</p>
     </section>

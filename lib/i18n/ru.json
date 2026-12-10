@@ -1,4 +1,12 @@
 {
+  "Avg. reel watch time": "Среднее время просмотра (Reels)",
+  "Follows from photos and carousels": "Подписки (фото и карусели)",
+  "Watch time": "Время просмотра",
+  "Skip rate": "Доля пропусков",
+  "Follows": "Подписки",
+  "Reels only: average time each play lasted": "Только Reels: средняя длительность одного просмотра",
+  "Reels only: plays skipped in the first 3 seconds": "Только Reels: просмотры, пропущенные в первые 3 секунды",
+  "Photos and carousels only: Instagram does not report follows for reels": "Только фото и карусели: Instagram не сообщает подписки для Reels",
   "Connect YouTube channel": "Подключить канал YouTube",
   "YouTube channel connected": "Канал YouTube подключён",
   "YouTube connection failed": "Не удалось подключить YouTube",

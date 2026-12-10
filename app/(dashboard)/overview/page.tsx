@@ -23,6 +23,17 @@ function formatNumber(n: number | null, locale: Locale): string {
   return n.toLocaleString(locale);
 }
 
+function formatSeconds(s: number | null): string {
+  if (s === null) return "—";
+  if (s < 60) return `${s.toFixed(1)} s`;
+  const minutes = Math.floor(s / 60);
+  return `${minutes}:${String(Math.round(s - minutes * 60)).padStart(2, "0")} min`;
+}
+
+function formatPercent(n: number | null): string {
+  return n === null ? "—" : `${Math.round(n)} %`;
+}
+
 function formatDate(iso: string, locale: Locale): string {
   const d = new Date(iso);
   return d.toLocaleDateString(locale, { month: "short", day: "numeric" });
@@ -177,13 +188,21 @@ export default function OverviewPage() {
       )}
 
       {/* Aggregate totals */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         <StatCard label={t("Views")} value={formatNumber(totals.views, locale)} />
         <StatCard label={t("Reach")} value={formatNumber(totals.reach, locale)} />
         <StatCard label={t("Likes")} value={formatNumber(totals.likes, locale)} />
         <StatCard label={t("Comments")} value={formatNumber(totals.comments, locale)} />
         <StatCard label={t("Saved")} value={formatNumber(totals.saved, locale)} />
         <StatCard label={t("Shares")} value={formatNumber(totals.shares, locale)} />
+        <StatCard
+          label={t("Avg. reel watch time")}
+          value={formatSeconds(totals.avgWatchSeconds ?? null)}
+        />
+        <StatCard
+          label={t("Follows from photos and carousels")}
+          value={formatNumber(totals.follows ?? 0, locale)}
+        />
       </div>
 
       {/* Follower trend — account-level, independent of the post range */}
@@ -195,10 +214,10 @@ export default function OverviewPage() {
         {posts.length === 0 ? (
           <p className="text-sm text-muted py-8 text-center">{t("No posts found")}</p>
         ) : (
-          // Eight metric columns can't compress into a phone; let the table keep
+          // Eleven metric columns can't compress into a phone; let the table keep
           // its natural width and scroll inside the panel instead.
           <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="w-full min-w-[960px] text-sm">
               <thead>
                 <tr className="text-left text-xs uppercase tracking-wide text-zinc-500 border-b border-border">
                   <th className="py-2 pr-4 font-medium">{t("Post")}</th>
@@ -208,6 +227,24 @@ export default function OverviewPage() {
                   <th className="py-2 px-3 font-medium text-right">{t("Comments")}</th>
                   <th className="py-2 px-3 font-medium text-right">{t("Saved")}</th>
                   <th className="py-2 px-3 font-medium text-right">{t("Shares")}</th>
+                  <th
+                    className="py-2 px-3 font-medium text-right"
+                    title={t("Reels only: average time each play lasted")}
+                  >
+                    {t("Watch time")}
+                  </th>
+                  <th
+                    className="py-2 px-3 font-medium text-right"
+                    title={t("Reels only: plays skipped in the first 3 seconds")}
+                  >
+                    {t("Skip rate")}
+                  </th>
+                  <th
+                    className="py-2 px-3 font-medium text-right"
+                    title={t("Photos and carousels only: Instagram does not report follows for reels")}
+                  >
+                    {t("Follows")}
+                  </th>
                   <th className="py-2 pl-3 font-medium text-right">{t("Date")}</th>
                 </tr>
               </thead>
@@ -250,6 +287,15 @@ export default function OverviewPage() {
                     </td>
                     <td className="py-3 px-3 text-right text-muted">
                       {formatNumber(p.shares, locale)}
+                    </td>
+                    <td className="py-3 px-3 text-right text-muted">
+                      {formatSeconds(p.avgWatchSeconds ?? null)}
+                    </td>
+                    <td className="py-3 px-3 text-right text-muted">
+                      {formatPercent(p.skipRate ?? null)}
+                    </td>
+                    <td className="py-3 px-3 text-right text-muted">
+                      {formatNumber(p.follows ?? null, locale)}
                     </td>
                     <td className="py-3 pl-3 text-right text-zinc-500">
                       {formatDate(p.timestamp, locale)}

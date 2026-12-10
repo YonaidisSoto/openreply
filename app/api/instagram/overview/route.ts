@@ -25,6 +25,11 @@ const MAX_POSTS = 500;
 // How many insight requests to run at once.
 const INSIGHTS_CONCURRENCY = 8;
 
+// The extra metrics (watch time, skip rate, follows) cost a second request per
+// post, so only the most recent posts get them: enough to compare recent
+// content without doubling the calls (and the time) for "all time".
+const EXTRA_INSIGHTS_LIMIT = 50;
+
 /** Map over items with a bounded number of in-flight async operations. */
 async function mapWithConcurrency<T, R>(
   items: T[],
@@ -61,6 +66,13 @@ export interface OverviewPost {
   comments: number;
   saved: number | null;
   shares: number | null;
+  /** Reels: average watch time in seconds. null when unavailable or not a reel. */
+  avgWatchSeconds: number | null;
+  /** Reels: percent of plays skipped in the first 3 seconds. */
+  skipRate: number | null;
+  /** Photos and carousels: accounts that followed from the post. Instagram
+   * does not report this for reels. */
+  follows: number | null;
 }
 
 export interface OverviewResponse {
@@ -85,6 +97,10 @@ export interface OverviewResponse {
     saved: number;
     shares: number;
     interactions: number;
+    /** Sum over photos and carousels (reels do not report follows). */
+    follows: number;
+    /** Mean of the reels' average watch time, in seconds; null if none. */
+    avgWatchSeconds: number | null;
   };
   posts: OverviewPost[];
   provider?: "META" | "ZERNIO";
@@ -171,8 +187,46 @@ export async function GET(request: NextRequest) {
       }
     );
 
+    // Second, separate request for the extra metrics, so a metric Instagram
+    // refuses never takes the core numbers above down with it. Each metric
+    // exists only for one product type: watch time and skip rate for REELS,
+    // follows for FEED posts (photos and carousels). Only Instagram accounts
+    // (META, not a Facebook Page or YouTube channel) have them.
+    const extrasSupported =
+      account.provider === "META" && account.metaLogin !== "FACEBOOK_PAGE" &&
+      account.metaLogin !== "YOUTUBE" && insightsAvailable && !permissionDenied;
+    const extras = await mapWithConcurrency(
+      media,
+      INSIGHTS_CONCURRENCY,
+      async (m, index) => {
+        if (!extrasSupported || index >= EXTRA_INSIGHTS_LIMIT) return null;
+        const metrics =
+          m.media_product_type === "REELS"
+            ? ["ig_reels_avg_watch_time", "reels_skip_rate"]
+            : m.media_product_type === "FEED"
+              ? ["follows"]
+              : null;
+        if (!metrics) return null;
+        try {
+          return await getMediaInsights({ context: accessToken, mediaId: m.id, metrics });
+        } catch {
+          // Try each metric alone, so one refused metric keeps the other.
+          if (metrics.length === 1) return null;
+          const parts = await Promise.all(
+            metrics.map((metric) =>
+              getMediaInsights({ context: accessToken, mediaId: m.id, metrics: [metric] })
+                .catch(() => null)
+            )
+          );
+          return Object.assign({}, ...parts.filter(Boolean));
+        }
+      }
+    );
+
     const posts: OverviewPost[] = media.map((m, i) => {
       const ins = insights[i];
+      const extra = extras[i];
+      const watchMs = extra?.ig_reels_avg_watch_time;
       const likes = m.like_count ?? 0;
       const comments = m.comments_count ?? 0;
       return {
@@ -188,8 +242,17 @@ export async function GET(request: NextRequest) {
         comments,
         saved: ins?.saved ?? null,
         shares: ins?.shares ?? null,
+        avgWatchSeconds:
+          typeof watchMs === "number" ? Math.round(watchMs / 100) / 10 : null,
+        skipRate:
+          typeof extra?.reels_skip_rate === "number" ? extra.reels_skip_rate : null,
+        follows: typeof extra?.follows === "number" ? extra.follows : null,
       };
     });
+
+    const watched = posts
+      .map((p) => p.avgWatchSeconds)
+      .filter((s): s is number => s !== null);
 
     const totals = posts.reduce(
       (acc, p) => {
@@ -202,6 +265,7 @@ export async function GET(request: NextRequest) {
         acc.shares += p.shares ?? 0;
         acc.interactions +=
           p.likes + p.comments + (p.saved ?? 0) + (p.shares ?? 0);
+        acc.follows += p.follows ?? 0;
         return acc;
       },
       {
@@ -213,6 +277,11 @@ export async function GET(request: NextRequest) {
         saved: 0,
         shares: 0,
         interactions: 0,
+        follows: 0,
+        avgWatchSeconds:
+          watched.length > 0
+            ? Math.round((watched.reduce((a, b) => a + b, 0) / watched.length) * 10) / 10
+            : null,
       }
     );
 

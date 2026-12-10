@@ -1,4 +1,12 @@
 {
+  "Avg. reel watch time": "連續短片平均觀看時間",
+  "Follows from photos and carousels": "新增追蹤（相片與輪播）",
+  "Watch time": "觀看時間",
+  "Skip rate": "略過率",
+  "Follows": "新增追蹤",
+  "Reels only: average time each play lasted": "僅限連續短片：每次播放的平均時長",
+  "Reels only: plays skipped in the first 3 seconds": "僅限連續短片：前 3 秒內被略過的播放",
+  "Photos and carousels only: Instagram does not report follows for reels": "僅限相片與輪播：Instagram 不提供連續短片的新增追蹤數",
   "Connect YouTube channel": "連結 YouTube 頻道",
   "YouTube channel connected": "已連結 YouTube 頻道",
   "YouTube connection failed": "無法連結 YouTube",

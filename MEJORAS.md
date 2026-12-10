@@ -105,3 +105,20 @@ Un canal de YouTube se conecta como una cuenta META más, con `metaLogin = YOUTU
 - Las respuestas con enlaces pueden quedar retenidas como spam por YouTube, así que conviene remitir a la descripción o al comentario fijado.
 
 Verificado: `typecheck`, `lint` y `build` correctos; `npm test` con 438 pruebas superadas (9 nuevas).
+
+## 2026-12-10 · Métricas extra en Overview (tiempo de visualización, tasa de salto, seguidores ganados)
+
+Overview pide una **segunda petición de insights**, aparte, para las 50 publicaciones más recientes, así que si Meta rechaza una de estas métricas no se pierden las de siempre:
+- **Reels** (`media_product_type = REELS`): `ig_reels_avg_watch_time`, que viene en milisegundos (verificado con datos reales: 10836 → 10,8 s), y `reels_skip_rate` (porcentaje de reproducciones saltadas en los 3 primeros segundos; verificado: 59.6).
+- **Fotos y carruseles** (`FEED`): `follows`. Según la documentación de Meta, `follows` solo existe para FEED y STORY, **no para reels**. Tampoco hay ningún campo con la duración del video, así que no se puede calcular el "% visto".
+- Si la petición conjunta falla, se repite métrica a métrica. No se piden para Páginas de Facebook, YouTube, Zernio ni cuentas sin permiso de insights.
+
+**Archivos:**
+- `lib/meta/client.ts`: campos nuevos en `InstagramMediaInsights`.
+- `app/api/instagram/overview/route.ts`: `EXTRA_INSIGHTS_LIMIT = 50` y la segunda petición. En cada post se añaden `avgWatchSeconds`, `skipRate` y `follows`; en los totales, `follows` (suma) y `avgWatchSeconds` (media de los reels).
+- `app/(dashboard)/overview/page.tsx`: 2 tarjetas nuevas (8 en total, en 2 filas de 4) y 3 columnas nuevas en la tabla, con una explicación al pasar el ratón.
+- 8 textos nuevos en los 4 catálogos.
+
+Verificado: `typecheck`, `lint` y `build` correctos; `npm test` con 438 pruebas superadas.
+
+**Nota (10 de diciembre de 2026):** Meta bloqueó la app ("API access blocked", subcode 5258005) hasta que **todos** los administradores de la app y del portafolio confirmaron su cuenta del portal para desarrolladores, incluido el perfil secundario. Si vuelve a pasar, empieza por ahí.

@@ -167,6 +167,12 @@ export interface InstagramMediaInsights {
   saved?: number;
   shares?: number;
   total_interactions?: number;
+  /** FEED and STORY only: accounts that followed from this post. */
+  follows?: number;
+  /** REELS only: average time spent playing the reel, in milliseconds. */
+  ig_reels_avg_watch_time?: number;
+  /** REELS only: share of plays skipped in the first 3 seconds (percent). */
+  reels_skip_rate?: number;
 }
 
 interface TokenResponse {

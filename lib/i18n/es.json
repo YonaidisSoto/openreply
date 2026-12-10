@@ -1,4 +1,12 @@
 {
+  "Avg. reel watch time": "Tiempo medio de visualización (reels)",
+  "Follows from photos and carousels": "Seguidores ganados (fotos y carruseles)",
+  "Watch time": "Visualización media",
+  "Skip rate": "Tasa de salto",
+  "Follows": "Seguidores ganados",
+  "Reels only: average time each play lasted": "Solo reels: cuánto dura de media cada reproducción",
+  "Reels only: plays skipped in the first 3 seconds": "Solo reels: reproducciones saltadas en los primeros 3 segundos",
+  "Photos and carousels only: Instagram does not report follows for reels": "Solo fotos y carruseles: Instagram no informa de seguidores ganados en reels",
   "Connect YouTube channel": "Conectar canal de YouTube",
   "YouTube channel connected": "Canal de YouTube conectado",
   "YouTube connection failed": "No se pudo conectar YouTube",

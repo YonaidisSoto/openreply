@@ -140,3 +140,22 @@ Con las mismas claves de servicio (`Authorization: Bearer orp_…`, scope `campa
 - Tests: `__tests__/integrations-metrics.test.ts` (nuevo). En `integrations.test.ts`, la lista esperada de herramientas incluye las 2 nuevas.
 
 Verificado: `typecheck`, `lint` y `build` correctos; `npm test` con 445 pruebas superadas (7 nuevas).
+
+## 2026-12-13 · Worker sin servidor: una pasada por llamada desde un cron externo
+
+Para no depender de una VM siempre encendida (Oracle no se pudo crear). Un programador externo gratuito (cron-job.org) llama cada 5 minutos a `GET /api/cron/run-worker` con `Authorization: Bearer <CRON_SECRET>`. Cada llamada:
+1. Marca el heartbeat.
+2. Hace la misma pasada de sondeo que el worker: `attachPendingNextReels()` y `reconcileComments()`. Si falla, sigue con la cola.
+3. Procesa la cola `dm-processing` con el mismo `processJob` (concurrencia 5) hasta que se vacía (`drained`) o se agotan unos 40 s. `worker.close()` deja terminar los envíos en curso; `maxDuration = 60`.
+4. Vuelve a marcar el heartbeat, con una caducidad de 7 minutos (en vez de 2) para que `/api/health` no lo dé por caído entre llamadas.
+
+Los jobs retrasados (follow-ups, re-comprobación del follow-gate, ritmo de DMs y reintentos) salen en la primera pasada después de que venzan, así que pueden tardar hasta 5 minutos más. El worker permanente (`npm run worker`) sigue funcionando igual; no hay que usar los dos a la vez, aunque es seguro hacerlo (BullMQ reparte los jobs).
+
+**Archivos:**
+- `lib/queue/serverless-run.ts` (nuevo): `runWorkerPass()`.
+- `app/api/cron/run-worker/route.ts` (nuevo): comprueba el secreto con `timingSafeEqual`; acepta GET y POST.
+- `lib/queue/dm-worker.ts`: `createDMWorker({ autorun })`, que por defecto sigue siendo `true`.
+- `lib/ops/worker-health.ts`: el heartbeat acepta `ttlSeconds`, que se guarda en el propio heartbeat; `getWorkerHealth()` lo respeta.
+- Tests: `__tests__/serverless-worker.test.ts` (nuevo, 5).
+
+Verificado: `typecheck`, `lint` y `build` correctos; `npm test` con 450 pruebas superadas.

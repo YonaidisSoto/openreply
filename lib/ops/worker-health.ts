@@ -11,6 +11,9 @@ export interface WorkerHeartbeat {
   hostname?: string;
   startedAt?: string;
   checkedAt: string;
+  // How long this heartbeat counts as healthy. Set by the cron-driven worker
+  // (one run every few minutes); the always-on worker uses the default.
+  ttlSeconds?: number;
 }
 
 export interface WorkerHealth {
@@ -40,8 +43,10 @@ function parseJson<T>(value: string | null): T | null {
 export async function recordWorkerHeartbeat(
   heartbeat: Omit<WorkerHeartbeat, "checkedAt" | "status" | "worker">
 ) {
+  const ttlSeconds = heartbeat.ttlSeconds ?? WORKER_HEARTBEAT_TTL_SECONDS;
   const payload: WorkerHeartbeat = {
     ...heartbeat,
+    ttlSeconds,
     status: "running",
     worker: "dm",
     checkedAt: new Date().toISOString(),
@@ -51,7 +56,7 @@ export async function recordWorkerHeartbeat(
     WORKER_HEALTH_KEY,
     JSON.stringify(payload),
     "EX",
-    WORKER_HEARTBEAT_TTL_SECONDS
+    ttlSeconds
   );
 }
 
@@ -66,7 +71,8 @@ export async function getWorkerHealth(): Promise<WorkerHealth> {
 
   const ageMs = Date.now() - new Date(heartbeat.checkedAt).getTime();
   return {
-    healthy: ageMs <= WORKER_HEARTBEAT_TTL_SECONDS * 1000,
+    healthy:
+      ageMs <= (heartbeat.ttlSeconds ?? WORKER_HEARTBEAT_TTL_SECONDS) * 1000,
     heartbeat,
     ageMs,
   };
